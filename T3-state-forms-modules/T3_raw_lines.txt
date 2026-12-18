@@ -1,0 +1,429 @@
+172	  if (!value) return 0;
+173	
+174	  if (typeof value.toMillis === 'function') return value.toMillis();
+175	
+176	  if (typeof value.toDate === 'function') {
+177	    return value.toDate().getTime();
+178	  }
+179	
+180	  if (value instanceof Date) return value.getTime();
+181	
+182	  if (typeof value.seconds === 'number') return value.seconds * 1000;
+183	
+184	  if (typeof value === 'string') {
+185	    const timestamp = Date.parse(value);
+186	    return Number.isNaN(timestamp) ? 0 : timestamp;
+187	  }
+188	
+189	  return 0;
+190	};
+191	
+192	// ========================================
+193	// MAIN APP
+194	// ========================================
+195	
+196	export default function App() {
+197	
+198	  // NAVIGATION
+199	
+200	  const [screen, setScreen] = useState('welcome');
+201	  const [tab, setTab] = useState('Home');
+202	  const [adminTab, setAdminTab] = useState('Overview');
+203	
+204	  // AUTHENTICATION
+205	
+206	  const [name, setName] = useState('');
+207	  const [email, setEmail] = useState('');
+208	  const [password, setPassword] = useState('');
+209	  const [showPassword, setShowPassword] = useState(false);
+210	  const [loading, setLoading] = useState(false);
+211	  const [message, setMessage] = useState('');
+212	
+213	  // STUDENT
+214	
+215	  const [studentName, setStudentName] = useState('Student');
+216	  const [studentProfile, setStudentProfile] = useState(null);
+217	
+218	  // TASKS
+219	
+220	  const [tasks, setTasks] = useState([]);
+221	  const [allTasks, setAllTasks] = useState([]);
+649	// REST API - REAL TECHNOLOGY NEWS
+650	// HACKER NEWS API
+651	// ========================================
+652	
+653	
+654	
+718	
+719	    if (screen === 'forgot') {
+720	      try {
+721	        setLoading(true);
+722	
+723	        await sendPasswordResetEmail(auth, cleanEmail);
+724	
+725	        setMessage('Password reset email sent!');
+726	
+727	      } catch (error) {
+728	        setMessage(getError(error));
+729	
+730	      } finally {
+731	        setLoading(false);
+732	      }
+733	
+734	      return;
+735	    }
+736	
+737	    if (screen === 'register' && !name.trim()) {
+738	      setMessage('Enter your full name.');
+739	      return;
+740	    }
+741	
+742	    if (password.length < 6) {
+743	      setMessage('Password must contain at least 6 characters.');
+744	      return;
+745	    }
+746	
+747	    try {
+748	      setLoading(true);
+749	      setMessage('');
+750	
+751	      if (screen === 'register') {
+752	        const credential =
+753	          await createUserWithEmailAndPassword(
+754	            auth,
+755	            cleanEmail,
+756	            password
+757	          );
+758	
+759	        await updateProfile(credential.user, {
+760	          displayName: name.trim(),
+761	        });
+762	
+763	        await setDoc(
+764	          doc(db, 'students', credential.user.uid),
+765	          {
+766	            uid: credential.user.uid,
+767	            name: name.trim(),
+768	            email: cleanEmail,
+769	            role: 'student',
+770	            createdAt: serverTimestamp(),
+771	          }
+772	        );
+773	
+774	      } else {
+775	        await signInWithEmailAndPassword(
+776	          auth,
+777	          cleanEmail,
+778	          password
+779	        );
+780	      }
+781	
+782	      setPassword('');
+783	      setName('');
+784	      setEmail('');
+785	
+786	      setTab('Home');
+787	      setAdminTab('Overview');
+788	
+789	    } catch (error) {
+790	      setMessage(getError(error));
+791	
+792	    } finally {
+793	      setLoading(false);
+794	    }
+795	  };
+796	
+797	  // ========================================
+798	  // TASK FORM RESET
+799	  // ========================================
+800	
+801	  const resetTaskForm = () => {
+802	    setTaskTitle('');
+803	    setTaskDate('');
+804	    setTaskPriority('Medium');
+805	
+806	    setEditingTaskId(null);
+807	    setShowTaskForm(false);
+808	
+809	    setAssignmentMode('single');
+810	    setSelectedInternId('');
+811	  };
+812	
+813	  // ========================================
+814	  // ADMIN CREATE / EDIT TASK
+815	  // ========================================
+816	
+817	  const saveTask = async () => {
+818	    const user = auth.currentUser;
+819	
+820	    if (!user || studentProfile?.role !== 'admin') {
+821	      Alert.alert('Access Denied', 'Only administrators can assign tasks.');
+822	      return;
+823	    }
+824	
+825	    if (!taskTitle.trim() || !taskDate.trim()) {
+826	      Alert.alert(
+827	        'Missing Details',
+828	        'Enter the task title and due date.'
+829	      );
+830	      return;
+831	    }
+832	
+833	    if (!/^\d{4}-\d{2}-\d{2}$/.test(taskDate.trim())) {
+834	      Alert.alert(
+835	        'Invalid Date',
+836	        'Please use YYYY-MM-DD format.'
+837	      );
+838	      return;
+839	    }
+840	
+841	    const interns = allInterns.filter(
+842	      intern => intern.role !== 'admin' && (intern.uid || intern.id)
+843	    );
+844	
+845	    if (editingTaskId) {
+846	      try {
+847	        await updateDoc(
+848	          doc(db, 'tasks', editingTaskId),
+849	          {
+850	            title: taskTitle.trim(),
+851	            dueDate: taskDate.trim(),
+852	            priority: taskPriority,
+853	            updatedAt: serverTimestamp(),
+854	          }
+855	        );
+856	
+857	        resetTaskForm();
+858	
+859	        Alert.alert('Success', 'Task updated successfully!');
+860	
+861	      } catch (error) {
+862	        Alert.alert('Task Error', error.message);
+863	      }
+864	
+865	      return;
+866	    }
+867	
+868	    let selectedInterns = [];
+869	
+870	    if (assignmentMode === 'all') {
+871	      selectedInterns = interns;
+872	    } else {
+873	      selectedInterns = interns.filter(
+874	        intern =>
+875	          (intern.uid || intern.id) === selectedInternId
+876	      );
+877	    }
+878	
+879	    if (selectedInterns.length === 0) {
+880	      Alert.alert(
+881	        'Select Intern',
+882	        assignmentMode === 'all'
+883	          ? 'There are no registered interns to assign tasks to.'
+884	          : 'Please select an intern.'
+885	      );
+886	      return;
+887	    }
+888	
+889	    try {
+890	      const createdAt = serverTimestamp();
+891	
+892	      const assignments = selectedInterns.map(intern => {
+893	        const internId = intern.uid || intern.id;
+894	
+895	        return addDoc(
+896	          collection(db, 'tasks'),
+897	          {
+898	            title: taskTitle.trim(),
+899	            dueDate: taskDate.trim(),
+900	            priority: taskPriority,
+901	
+902	            userId: internId,
+903	            assignedTo: internId,
+904	            assignedToName: intern.name || 'Intern',
+905	            assignedToEmail: intern.email || '',
+906	
+907	            createdBy: user.uid,
+908	            createdByRole: 'admin',
+909	
+910	            completed: false,
+911	
+912	            createdAt,
+913	            updatedAt: serverTimestamp(),
+914	          }
+915	        );
+916	      });
+917	
+918	      await Promise.all(assignments);
+919	
+920	      const count = selectedInterns.length;
+921	
+922	      resetTaskForm();
+923	
+924	      Alert.alert(
+925	        'Success',
+926	        count === 1
+927	          ? 'Task assigned successfully!'
+928	          : `Task assigned successfully to ${count} interns!`
+929	      );
+930	
+931	    } catch (error) {
+932	      Alert.alert('Task Error', error.message);
+933	    }
+934	  };
+935	
+936	  // ========================================
+937	  // EDIT TASK
+938	  // ========================================
+939	
+940	  const editTask = (task) => {
+941	    if (studentProfile?.role !== 'admin') return;
+942	
+943	    setTaskTitle(task.title || '');
+944	    setTaskDate(dateToInputValue(task.dueDate));
+945	    setTaskPriority(task.priority || 'Medium');
+946	
+947	    setEditingTaskId(task.id);
+948	    setShowTaskForm(true);
+949	
+950	    setAdminTab('Tasks');
+951	  };
+952	
+953	  // ========================================
+954	  // COMPLETE TASK
+955	  // ========================================
+956	
+957	  const toggleTask = async (task) => {
+958	    const user = auth.currentUser;
+959	    if (!user || task.userId !== user.uid) {
+960	      Alert.alert('Access Denied', 'You cannot update this task.');
+961	      return;
+962	    }
+963	
+964	    const nextCompleted = !task.completed;
+965	    const optimistic = tasks.map(t =>
+966	      t.id === task.id ? { ...t, completed: nextCompleted } : t
+967	    );
+968	    setTasks(optimistic);
+969	    saveCache(CACHE_KEYS.TASKS, optimistic);
+970	
+971	    if (!isOnline) {
+972	      await enqueueSyncAction({
+973	        type: 'TOGGLE_TASK',
+974	        taskId: task.id,
+975	        completed: nextCompleted,
+976	      });
+977	      scheduleLocalNotification(
+978	        'Saved Offline',
+979	        `"${task.title}" will sync automatically when you reconnect.`
+980	      );
+981	      return;
+982	    }
+983	
+984	    try {
+985	      await updateDoc(doc(db, 'tasks', task.id), {
+986	        completed: nextCompleted,
+987	        updatedAt: serverTimestamp(),
+988	      });
+989	      scheduleLocalNotification(
+990	        nextCompleted ? 'Task Completed!' : 'Task Reopened',
+991	        task.title
+992	      );
+993	    } catch (error) {
+994	      await enqueueSyncAction({
+995	        type: 'TOGGLE_TASK',
+996	        taskId: task.id,
+997	        completed: nextCompleted,
+998	      });
+999	    }
+1000	  };
+1001	
+1002	
+1003	  // ========================================
+1004	  // DELETE TASK
+1005	  // ========================================
+1006	
+1007	  const removeTask = (id) => {
+1008	    if (studentProfile?.role !== 'admin') return;
+1009	
+1010	    Alert.alert(
+1011	      'Delete Task',
+1012	      'Are you sure you want to delete this assignment?',
+1013	
+1014	      [
+1015	        {
+1016	          text: 'Cancel',
+1017	          style: 'cancel',
+1018	        },
+1019	        {
+1020	          text: 'Delete',
+1021	          style: 'destructive',
+1022	
+1023	          onPress: async () => {
+1024	            try {
+1025	              await deleteDoc(doc(db, 'tasks', id));
+1279	  const StatCard = ({ title, value, icon }) => (
+1280	    <View style={styles.statCard}>
+1281	      <Text style={styles.statIcon}>{icon}</Text>
+1282	      <Text style={styles.statValue}>{value}</Text>
+1283	      <Text style={styles.statLabel}>{title}</Text>
+1284	    </View>
+1285	  );
+1286	
+1287	  const SectionTitle = ({ children }) => (
+1288	    <Text style={styles.sectionTitle}>{children}</Text>
+1289	  );
+1290	
+1291	  // ========================================
+1292	  // STUDENT TASK CARD
+1293	  // ========================================
+1294	
+1295	  const TaskCard = ({ task }) => (
+1296	    <View style={styles.taskCard}>
+1297	      <TouchableOpacity
+1298	        style={[
+1299	          styles.check,
+1300	          task.completed && styles.checked,
+1301	        ]}
+1302	        onPress={() => toggleTask(task)}
+1303	      >
+1304	        <Text style={styles.checkText}>
+1305	          {task.completed ? '✓' : ''}
+1306	        </Text>
+1307	      </TouchableOpacity>
+1308	
+1309	      <View style={{ flex: 1 }}>
+1310	        <Text
+1311	          style={[
+1312	            styles.taskName,
+1313	            task.completed && styles.strike,
+1314	          ]}
+1315	        >
+1316	          {task.title}
+1317	        </Text>
+1318	
+1319	        <Text style={styles.smallText}>
+1320	          Due: {formatDate(task.dueDate)}
+1321	        </Text>
+1322	
+1323	        <Text
+1324	          style={{
+1325	            color:
+1326	              task.priority === 'High'
+1327	                ? '#FF7777'
+1328	                : task.priority === 'Low'
+1329	                ? '#62D6A5'
+1330	                : '#FFAD62',
+1331	            fontSize: 11,
+1332	            marginTop: 5,
+1333	          }}
+1334	        >
+1335	          {task.priority || 'Medium'} Priority
+1336	        </Text>
+1337	
+1338	        <Text style={styles.assignedLabel}>
+1339	          {task.createdByRole === 'admin'
+1340	            ? 'ASSIGNED BY ADMIN'
+1341	            : 'PERSONAL TASK'}
+1342	        </Text>
+1343	      </View>
